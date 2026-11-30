@@ -7,12 +7,49 @@
  */
 import FILMS_JSON from '../data/films.json';
 
-const MIN_SECONDS = 3.5;         // [3S] thời gian tối thiểu từ lúc bấm link Shopee đến lúc quay lại
+const MIN_SECONDS = 5.5;         // [3S] thời gian tối thiểu từ lúc bấm link Shopee đến lúc quay lại (hiển thị 5s)
 const START_TTL   = 30 * 60;     // token "bắt đầu" sống 30 phút (giây)
 const GRANT_TTL   = 24 * 3600;   // quyền xem sau khi mở khóa sống 24 giờ (giây)
 const ALLOWED_ORIGINS = [];      // [] = cho mọi web gọi. Muốn giới hạn: ["https://ten-blog.blogspot.com"]
 
 const te = new TextEncoder();
+
+/* ---------- đọc thẳng KV + GAS (KHÔNG gọi HTTP sang /api nữa) ---------- */
+const GAS_URL = "https://script.google.com/macros/s/AKfycbytMz2q9x2qr6IpZhDUTBQMt6sTUxKOYGt0_x3B9ccumXiP3s5pvO6vgwp3C43Dizyr/exec";
+const SALT = '8Gochom4Truyen6Yen28_TuyetpassMat_68247294\\74\\45!@^%!@#';   // PHẢI giống hệt SALT trong functions/api.js
+const CACHE_TTL_MS = 14400 * 1000;
+
+async function loadCached(env, key, fetcher, waitUntil) {
+  let c = null;
+  try { c = await env.TRUYEN_CACHE.getWithMetadata(key, { type: 'json' }); } catch (e) {}
+  const refresh = async () => {
+    const d = await fetcher();
+    if (d) { try { await env.TRUYEN_CACHE.put(key, JSON.stringify(d), { metadata: { lastUpdated: Date.now() } }); } catch (e) {} }
+    return d;
+  };
+  if (c && c.value) {
+    const last = (c.metadata && c.metadata.lastUpdated) || 0;
+    if (Date.now() - last > CACHE_TTL_MS && waitUntil) waitUntil(refresh().catch(() => {}));
+    return c.value;
+  }
+  return await refresh();
+}
+async function fetchHints(env) {
+  const j = await (await fetch(GAS_URL + '?action=get_all_hints&key=' + env.API_SECRET_KEY)).json();
+  return j && j.success && j.data ? j.data : null;
+}
+async function fetchVipList(env) {
+  const r = await fetch(GAS_URL, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'sync_vip_list', secret: env.API_SECRET_KEY }) });
+  const j = await r.json();
+  return j && j.success && j.data ? j.data : null;
+}
+async function isVipValid(env, waitUntil, pass) {
+  const p = String(pass || '').trim().toLowerCase();
+  if (!p) return false;
+  const list = await loadCached(env, 'VIP_HASHES', () => fetchVipList(env), waitUntil);
+  if (!list) throw new Error('upstream');
+  return list.includes(await md5hex(p + SALT));
+}
 
 /* ---------- tiện ích ---------- */
 function json(request, data, status = 200) {
@@ -68,12 +105,9 @@ function epOf(film, n) {
   const e = film.eps[n - 1];
   return e && e.full ? { n, full: e.full, free: e.free || '', locked: e.locked !== false, lock: Number.isInteger(e.lock) ? e.lock : null } : null;
 }
-function selfFetch(request, path, init) {
-  return fetch(new URL(path, request.url).toString(), init);
-}
 
 /* ---------- handler ---------- */
-export async function onRequest({ request, env }) {
+export async function onRequest({ request, env, waitUntil }) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(request) });
   const origin = request.headers.get('Origin');
   if (ALLOWED_ORIGINS.length && origin && !ALLOWED_ORIGINS.includes(origin)) return json(request, { error: 'forbidden' }, 403);
@@ -122,7 +156,7 @@ export async function onRequest({ request, env }) {
     const pw = String(body.password || '').trim().toLowerCase().replace(/\s+/g, '');
     if (!(idx >= 1 && idx <= 999) || !pw || pw.length > 100) return json(request, { error: 'invalid' }, 400);
     let hash = '';
-    try { hash = (await (await selfFetch(request, '/api?index=' + idx)).json()).storyHash || ''; } catch (e) {}
+    try { const hints = await loadCached(env, 'ALL_HINTS', () => fetchHints(env), waitUntil); hash = (hints && hints[idx] && hints[idx].storyHash) || ''; } catch (e) {}
     if (!hash) return json(request, { error: 'upstream' }, 502);
     if (await md5hex(pw) !== hash) return json(request, { error: 'wrong' }, 401);
     return json(request, { grant: await sign(env, { k: 'grant', f: body.film, s: 'idx:' + idx, x: now + GRANT_TTL * 1000 }) });
@@ -143,8 +177,7 @@ export async function onRequest({ request, env }) {
     }
     if (body.vip && String(body.vip).length <= 100) {
       try {
-        const r = await selfFetch(request, '/api', { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify({ action: 'check_vip', password: String(body.vip) }) });
-        if ((await r.json()).isValid) return json(request, { url: ep.full });
+        if (await isVipValid(env, waitUntil, body.vip)) return json(request, { url: ep.full });
       } catch (e) { return json(request, { error: 'upstream' }, 502); }
     }
     return json(request, { error: 'locked' }, 403);
