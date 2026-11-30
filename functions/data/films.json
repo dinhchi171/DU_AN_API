@@ -2,11 +2,13 @@
   "phim-01": {
     "title": "Năm Thứ Năm Gặp Lại, Trì Tiên Sinh Lại Mất Kiểm Soát",
     "eps": [
-      { "full": "https://www.facebook.com/watch/?v=1596057312271688", "free": "", "locked": true },
-      { "full": "https://www.youtube.com/watch?v=qKg72vj2qCE",        "free": "", "locked": true },
-      { "full": "https://www.facebook.com/watch/?v=1474010814847996", "free": "", "locked": true }
+      { "note": "Tập 1: link nhúng trong HTML" },
+      { "note": "Tập 2: link nhúng trong HTML" },
+      { "full": "https://www.facebook.com/watch/?v=1474010814847996", "locked": true }
     ]
-  },
+  }
+},  
+  
   "phim-02": {
     "title": "Phim mẫu thứ hai (xóa hoặc sửa)",
     "eps": [
