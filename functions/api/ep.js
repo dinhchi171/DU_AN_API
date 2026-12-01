@@ -9,7 +9,7 @@ import FILMS_JSON from '../data/films.json';
 
 const MIN_SECONDS = 5.5;         // [3S] thời gian tối thiểu từ lúc bấm link Shopee đến lúc quay lại (hiển thị 5s)
 const START_TTL   = 30 * 60;     // token "bắt đầu" sống 30 phút (giây)
-const GRANT_TTL   = 24 * 3600;   // quyền xem sau khi mở khóa sống 24 giờ (giây)
+const GRANT_TTL   = 6 * 3600;   // quyền xem sau khi mở khóa sống 24 giờ (giây)
 const ALLOWED_ORIGINS = [];      // [] = cho mọi web gọi. Muốn giới hạn: ["https://ten-blog.blogspot.com"]
 
 const te = new TextEncoder();

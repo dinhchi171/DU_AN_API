@@ -4,14 +4,15 @@
     "eps": [
       { "note": "Tập 1: link nhúng trong HTML" },
       { "note": "Tập 2: link nhúng trong HTML" },
-      { "full": "https://www.facebook.com/watch/?v=1474010814847996", "locked": true }
+	  { "full": "https://www.facebook.com/reel/1151962290918669", "locked": true, "lock": 6 }
+      { "full": "https://www.youtube.com/watch?v=IO7tZsaHoks", "locked": true, "lock": 6 }
     ]
   }, 
   
   "phim-02": {
     "title": "Phim mẫu thứ hai (xóa hoặc sửa)",
     "eps": [
-      { "full": "https://youtu.be/AAAAAAAAAAA", "free": "https://youtu.be/BBBBBBBBBBB", "locked": true },
+      { "full": "https://www.youtube.com/watch?v=GNGEx9kzav4", "free": "https://youtu.be/BBBBBBBBBBB", "locked": true, "lock": 6 },
       { "full": "https://youtu.be/CCCCCCCCCCC", "locked": false }
     ]
   }
