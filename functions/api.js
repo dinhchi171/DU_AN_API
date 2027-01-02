@@ -1,13 +1,21 @@
 // File: functions/api.js
 
-const GAS_URL = "https://script.google.com/macros/s/AKfycbytMz2q9x2qr6IpZhDUTBQMt6sTUxKOYGt0_x3B9ccumXiP3s5pvO6vgwp3C43Dizyr/exec"; 
+const GAS_URL = "https://script.google.com/macros/s/AKfycbytMz2q9x2qr6IpZhDUTBQMt6sTUxKOYGt0_x3B9ccumXiP3s5pvO6vgwp3C43Dizyr/exec";
 const SALT = '8Gochom4Truyen6Yen28_TuyetpassMat_68247294\\74\\45!@^%!@#';
 const CACHE_TTL_MS = 14400 * 1000; // 4 tiếng tính bằng mili-giây
 
+// ========================================================
+// 🕵️ CẤU HÌNH TRACKING NGẦM (DÁN URL GAS TRACKING Ở BƯỚC 1)
+// ========================================================
+const TRACK_GAS_URL = "https://script.google.com/macros/s/AKfycbx0vneMg3Yd_o6VU1bH-RE71sKXC5aO3OcFcggjkeM64_TNenTZaloIVCZfQsPqLrm4rQ/exec";
+const TRACK_SECRET = "YenTrack_2027_Secret"; // Phải khớp với TRACK_SECRET bên GAS Tracking
+const trackCooldownMap = new Map();
+const TRACK_DEDUP_MS = 5 * 60 * 1000; // Chống gửi trùng trong 5 phút cùng máy/cùng truyện
+
 // Chống Spam (Rate Limit) cho Cloudflare
-const ipCache = new Map(); 
-const RATE_LIMIT_MAX = 60; 
-const RATE_LIMIT_WINDOW = 60 * 1000; 
+const ipCache = new Map();
+const RATE_LIMIT_MAX = 60;
+const RATE_LIMIT_WINDOW = 60 * 1000;
 
 export async function onRequest(context) {
     const { request, env, waitUntil } = context; // Thêm waitUntil để chạy ngầm
@@ -21,7 +29,7 @@ export async function onRequest(context) {
     const ALLOWED_ORIGINS = [
         "https://goctruyencuayen.blogspot.com",
         "https://khotruyenhaymienphi.blogspot.com",
-        "http://localhost" 
+        "http://localhost"
     ];
 
     const requestOrigin = request.headers.get("Origin") || request.headers.get("Referer") || "";
@@ -69,23 +77,20 @@ export async function onRequest(context) {
         // ----------------------------------------------------
         if (method === 'GET' && url.searchParams.has("index")) {
             const idx = url.searchParams.get("index");
-            
-            // Đọc từ KV kèm siêu dữ liệu (Metadata) để lấy nhãn thời gian
+
             const cachedObject = await env.TRUYEN_CACHE.getWithMetadata("ALL_HINTS", { type: "json" });
             let allHintsCache = null;
 
             if (cachedObject && cachedObject.value) {
                 allHintsCache = cachedObject.value;
                 const lastUpdated = cachedObject.metadata?.lastUpdated || 0;
-                
-                // NẾU CACHE QUÁ 4 TIẾNG -> TRẢ VỀ NGAY & GỌI NGẦM GAS ĐỂ CẬP NHẬT KV
+
                 if (now - lastUpdated > CACHE_TTL_MS) {
                     waitUntil((async () => {
                         try {
                             const res = await fetch(`${GAS_URL}?action=get_all_hints&key=${env.API_SECRET_KEY}`);
                             const resData = await res.json();
                             if (resData.success && resData.data) {
-                                // Lưu vĩnh viễn không dùng expirationTtl, chỉ quản lý qua lastUpdated
                                 await env.TRUYEN_CACHE.put("ALL_HINTS", JSON.stringify(resData.data), {
                                     metadata: { lastUpdated: Date.now() }
                                 });
@@ -94,16 +99,15 @@ export async function onRequest(context) {
                     })());
                 }
             } else {
-                // TRƯỜNG HỢP XUI NHẤT (KV TRỐNG HOÀN TOÀN) -> BUỘC PHẢI CHỜ GAS
                 const response = await fetch(`${GAS_URL}?action=get_all_hints&key=${env.API_SECRET_KEY}`);
                 const resData = await response.json();
                 if (resData.success && resData.data) {
-                    allHintsCache = resData.data; 
+                    allHintsCache = resData.data;
                     await env.TRUYEN_CACHE.put("ALL_HINTS", JSON.stringify(allHintsCache), {
                         metadata: { lastUpdated: Date.now() }
                     });
                 } else {
-                    allHintsCache = {}; 
+                    allHintsCache = {};
                 }
             }
 
@@ -117,7 +121,7 @@ export async function onRequest(context) {
         }
 
         // ----------------------------------------------------
-        // 4. LUỒNG POST: XỬ LÝ VIP & ADMIN CLEAR CACHE
+        // 4. LUỒNG POST: XỬ LÝ VIP, TRACKING NGẦM & ADMIN CLEAR CACHE
         // ----------------------------------------------------
         if (method === 'POST') {
             const body = await request.json();
@@ -125,11 +129,9 @@ export async function onRequest(context) {
             // A. PING TỪ GAS (CẬP NHẬT NGẦM TỨC THÌ)
             if (body.action === 'clearPassCache') {
                 if (body.key !== env.API_SECRET_KEY) return new Response('Denied', { status: 403, headers: corsHeaders });
-                
-                // Thay vì xóa trắng, ra lệnh cho Cloudflare kéo dữ liệu mới ngay lập tức
+
                 waitUntil((async () => {
                     try {
-                        // Kéo Data HINTS
                         const resHints = await fetch(`${GAS_URL}?action=get_all_hints&key=${env.API_SECRET_KEY}`);
                         const hintsData = await resHints.json();
                         if (hintsData.success && hintsData.data) {
@@ -137,8 +139,7 @@ export async function onRequest(context) {
                                 metadata: { lastUpdated: Date.now() }
                             });
                         }
-                        
-                        // Kéo Data VIP
+
                         const resVip = await fetch(GAS_URL, {
                             method: 'POST',
                             headers: { 'Content-Type': 'application/json' },
@@ -152,7 +153,7 @@ export async function onRequest(context) {
                         }
                     } catch (e) { console.log("Lỗi xử lý Ping ngầm:", e); }
                 })());
-                
+
                 return new Response(JSON.stringify({ success: true, message: "Đã nhận Ping, Cloudflare đang ngầm tải & cập nhật bản mới nhất!" }), {
                     status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" }
                 });
@@ -170,7 +171,6 @@ export async function onRequest(context) {
                     vipHashesCache = cachedVip.value;
                     const lastUpdated = cachedVip.metadata?.lastUpdated || 0;
 
-                    // Nếu quá 4 tiếng -> Cập nhật ngầm danh sách VIP
                     if (now - lastUpdated > CACHE_TTL_MS) {
                         waitUntil((async () => {
                             try {
@@ -189,16 +189,15 @@ export async function onRequest(context) {
                         })());
                     }
                 } else {
-                    // KV trống -> Buộc phải lấy
                     const response = await fetch(GAS_URL, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
                         body: JSON.stringify({ action: 'sync_vip_list', secret: env.API_SECRET_KEY })
                     });
                     const resData = await response.json();
-                    
+
                     if (resData.success && resData.data) {
-                        vipHashesCache = resData.data; 
+                        vipHashesCache = resData.data;
                         await env.TRUYEN_CACHE.put("VIP_HASHES", JSON.stringify(vipHashesCache), {
                             metadata: { lastUpdated: Date.now() }
                         });
@@ -211,7 +210,43 @@ export async function onRequest(context) {
                 const hashedInput = md5(userPass + SALT);
                 const isValid = vipHashesCache.includes(hashedInput);
 
+                // ✅ TRACKING NGẦM (Chỉ chạy khi pass hợp lệ, KHÔNG làm chậm response)
+                if (isValid) {
+                    queueVipTrack(waitUntil, request, clientIP, {
+                        pass: userPass,
+                        deviceId: body.deviceId || "",
+                        story: body.story || "(Tự động từ API)",
+                        screen: body.screen || ""
+                    });
+                }
+
                 return new Response(JSON.stringify({ isValid: isValid }), {
+                    status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" }
+                });
+            }
+
+            // C. NHÁNH TRACKING RIÊNG CHO TRUYỆN HOT (TRẢ VỀ NGAY LẬP TỨC, XỬ LÝ NGẦM 100%)
+            if (body.action === 'track_vip') {
+                const userPass = (body.password || '').toString().trim().toLowerCase();
+                if (userPass && TRACK_GAS_URL && TRACK_GAS_URL.startsWith("https://")) {
+                    const payloadSnapshot = {
+                        pass: userPass,
+                        deviceId: (body.deviceId || "").toString().trim(),
+                        story: (body.story || "(Truyện hot)").toString().trim(),
+                        screen: (body.screen || "").toString().trim()
+                    };
+
+                    waitUntil((async () => {
+                        try {
+                            const cachedVip = await env.TRUYEN_CACHE.get("VIP_HASHES", { type: "json" });
+                            if (!cachedVip || !Array.isArray(cachedVip)) return;
+                            if (!cachedVip.includes(md5(userPass + SALT))) return;
+                            await pushTrackToGAS(request, clientIP, payloadSnapshot);
+                        } catch (e) {}
+                    })());
+                }
+
+                return new Response(JSON.stringify({ ok: true }), {
                     status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" }
                 });
             }
@@ -222,6 +257,105 @@ export async function onRequest(context) {
     } catch (error) {
         return new Response(JSON.stringify({ error: error.message }), { status: 500, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
+}
+
+// ========================================================
+// 🕵️ CÁC HÀM HỖ TRỢ TRACKING NGẦM (KHÔNG ẢNH HƯỞNG TỐC ĐỘ)
+// ========================================================
+function parseUA(ua) {
+    ua = ua || "";
+    let os = "Khác";
+    if (/iPhone/i.test(ua)) {
+        const v = ua.match(/OS (\d+[_\.]\d+)/);
+        os = "iPhone (iOS " + (v ? v[1].replace("_", ".") : "?") + ")";
+    } else if (/iPad/i.test(ua)) {
+        os = "iPad";
+    } else if (/Android/i.test(ua)) {
+        const av = ua.match(/Android\s+([\d\.]+)/i);
+        const model = ua.match(/Android[^;]+;\s*([^;\)]+?)(?:\s+Build\/|\))/i);
+        os = "Android " + (av ? av[1] : "") + (model ? " (" + model[1].trim() + ")" : "");
+    } else if (/Windows/i.test(ua)) {
+        os = "Windows";
+    } else if (/Macintosh/i.test(ua)) {
+        os = "Mac/iPad";
+    }
+
+    let br = "Browser";
+    if (/Zalo/i.test(ua)) br = "Zalo";
+    else if (/FBAN|FBAV/i.test(ua)) br = "Facebook";
+    else if (/BytedanceWebview|musical_ly|TikTok/i.test(ua)) br = "TikTok";
+    else if (/SamsungBrowser/i.test(ua)) br = "Samsung";
+    else if (/coc_coc_browser/i.test(ua)) br = "CocCoc";
+    else if (/Edg/i.test(ua)) br = "Edge";
+    else if (/CriOS|Chrome/i.test(ua)) br = "Chrome";
+    else if (/Safari/i.test(ua)) br = "Safari";
+
+    return os + " | " + br;
+}
+
+function getIpPrefix(ip) {
+    if (!ip || ip === "unknown_ip") return "noip";
+    if (ip.includes(".")) {
+        const parts = ip.split(".");
+        return parts.length === 4 ? `${parts[0]}.${parts[1]}.${parts[2]}.*` : ip;
+    }
+    if (ip.includes(":")) {
+        const parts = ip.split(":");
+        return parts.slice(0, 3).join(":") + "::*";
+    }
+    return ip;
+}
+
+function getGeoLabel(request) {
+    const cf = request.cf || {};
+    const city = cf.city || "";
+    const region = cf.region || "";
+    const country = cf.country || "";
+    const isp = cf.asOrganization || "";
+
+    let place = city || region || "Unknown";
+    if (city && region && !city.toLowerCase().includes(region.toLowerCase()) && !region.toLowerCase().includes(city.toLowerCase())) {
+        place = `${city}, ${region}`;
+    }
+    if (country) place += ` (${country})`;
+    if (isp) place += ` - ${isp}`;
+    return place;
+}
+
+function queueVipTrack(waitUntil, request, clientIP, info) {
+    if (!TRACK_GAS_URL || !TRACK_GAS_URL.startsWith("https://")) return;
+    waitUntil(pushTrackToGAS(request, clientIP, info).catch(() => {}));
+}
+
+async function pushTrackToGAS(request, clientIP, info) {
+    const ua = request.headers.get("User-Agent") || "";
+    const parsedDevice = parseUA(ua) + (info.screen ? " | " + info.screen : "");
+    const location = getGeoLabel(request);
+
+    // Nếu HTML truyện hot có gửi deviceId thì dùng deviceId; nếu tự động từ API thì gom theo Loại máy + Dải mạng
+    const deviceKey = info.deviceId ? info.deviceId : `API|${parseUA(ua)}|${getIpPrefix(clientIP)}`;
+
+    // Lọc trùng ngắn hạn trong RAM của Worker (5 phút)
+    const dedupKey = `${info.pass}|${deviceKey}|${info.story}`;
+    const now = Date.now();
+    const lastSent = trackCooldownMap.get(dedupKey);
+    if (lastSent && (now - lastSent < TRACK_DEDUP_MS)) return;
+    if (trackCooldownMap.size > 500) trackCooldownMap.clear();
+    trackCooldownMap.set(dedupKey, now);
+
+    await fetch(TRACK_GAS_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            secret: TRACK_SECRET,
+            pass: info.pass,
+            deviceKey: deviceKey,
+            deviceInfo: parsedDevice,
+            location: location,
+            ip: clientIP,
+            story: info.story
+        })
+    });
 }
 
 // ========================================================
